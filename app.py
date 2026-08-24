@@ -296,11 +296,9 @@ def render_home(tools):
             sharepoint_link = tool.get("sharepoint_url", "")
             sharepoint_meta = ""
             if sharepoint_link:
-                sharepoint_meta = (
-                    f'<div class="tt-meta">Linked to SharePoint'
-                    f'{f" · updated {tool.get('sharepoint_last_modified', '')[:10]}" if tool.get("sharepoint_last_modified") else ""}'
-                    f"</div>"
-                )
+                modified = tool.get("sharepoint_last_modified", "")
+                updated_suffix = f" · updated {modified[:10]}" if modified else ""
+                sharepoint_meta = f'<div class="tt-meta">Linked to SharePoint{updated_suffix}</div>'
             st.markdown(
                 f"""
                 <div class="tt-card">
