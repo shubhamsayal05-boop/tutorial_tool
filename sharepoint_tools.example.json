@@ -1,4 +1,5 @@
 {
+  "auth_mode": "link",
   "tools": [
     {
       "id": "odriv",
@@ -6,7 +7,7 @@
       "subtitle": "Objective drivability assessment workflow",
       "icon": "🚗",
       "description": "Step-by-step guide for running oDriv analysis and comparing vehicle variants.",
-      "sharepoint_url": "https://your-tenant.sharepoint.com/sites/YourSite/Shared%20Documents/Tutorials/oDriv"
+      "sharepoint_url": "https://your-tenant.sharepoint.com/:f:/s/YourSite/AbCdEf123?e=XXXXX"
     },
     {
       "id": "benchmarking",
@@ -14,7 +15,7 @@
       "subtitle": "Vehicle benchmarking workflow",
       "icon": "📊",
       "description": "How to launch analysis, upload vehicle data, and compare benchmark results.",
-      "sharepoint_url": "https://your-tenant.sharepoint.com/sites/YourSite/Shared%20Documents/Tutorials/Benchmarking/tutorial.pptx"
+      "sharepoint_url": "https://your-tenant.sharepoint.com/:p:/s/YourSite/AbCdEf456?e=XXXXX"
     }
   ]
 }

@@ -215,9 +215,20 @@ def render_sharepoint_panel():
     status = sharepoint_sync.get_sync_status()
     with st.expander("SharePoint sync", expanded=not status["enabled"]):
         if status["enabled"]:
+            auth_mode = status.get("auth_mode", "link")
+            if auth_mode == "link":
+                st.caption(
+                    "Link mode: paste SharePoint sharing links — no Azure setup required. "
+                    "Each link must allow 'Anyone with the link can view'."
+                )
+            else:
+                st.caption(
+                    "Azure mode: using Microsoft Graph with your app credentials for "
+                    "organization-only SharePoint links."
+                )
             st.caption(
-                "Tutorials are linked to SharePoint. The dashboard checks for updates "
-                f"every {os.getenv('SHAREPOINT_SYNC_INTERVAL_MINUTES', '60')} minutes."
+                f"The dashboard checks for updates every "
+                f"{os.getenv('SHAREPOINT_SYNC_INTERVAL_MINUTES', '60')} minutes."
             )
             if status.get("last_auto_sync"):
                 st.caption(f"Last checked: {status['last_auto_sync']}")
@@ -228,8 +239,8 @@ def render_sharepoint_panel():
         else:
             st.info(
                 "SharePoint sync is not configured yet. Copy "
-                "`sharepoint_tools.example.json` to `sharepoint_tools.json`, add your "
-                "tool links, set the Azure credentials in `.env`, then restart the app."
+                "`sharepoint_tools.example.json` to `sharepoint_tools.json`, paste your "
+                "SharePoint sharing links for each tool, then restart the app."
             )
 
         summary = st.session_state.last_sync_summary
