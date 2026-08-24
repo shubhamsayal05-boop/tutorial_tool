@@ -1,0 +1,8 @@
+.env
+sharepoint_tools.json
+.sharepoint_sync/
+data/
+assets/
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
