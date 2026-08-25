@@ -9,13 +9,19 @@ needed.
 """
 
 import json
+import os
 from pathlib import Path
 
 import streamlit as st
+from dotenv import load_dotenv
+
+import sharepoint_sync
 
 # --------------------------------------------------------------------------
 # Config
 # --------------------------------------------------------------------------
+
+load_dotenv()
 
 APP_DIR = Path(__file__).parent
 DATA_DIR = APP_DIR / "data"
@@ -36,8 +42,9 @@ ACCENT = "#0B3D91"  # deep engineering blue
 # --------------------------------------------------------------------------
 
 @st.cache_data
-def load_tools():
+def load_tools(_sync_token: str = ""):
     """Load every tool JSON in data/, sorted by name. Returns a dict keyed by id."""
+    del _sync_token  # bust cache when SharePoint sync completes
     tools = {}
     if not DATA_DIR.exists():
         return tools
@@ -50,7 +57,7 @@ def load_tools():
             tools[tool_id] = tool
         except (json.JSONDecodeError, OSError) as e:
             st.warning(f"Could not load {path.name}: {e}")
-    return tools
+    return dict(sorted(tools.items(), key=lambda item: item[1].get("name", item[0])))
 
 
 def _flatten_steps(tool):
@@ -88,6 +95,10 @@ if "step_idx" not in st.session_state:
     st.session_state.step_idx = 0
 if "search_query" not in st.session_state:
     st.session_state.search_query = ""
+if "sync_token" not in st.session_state:
+    st.session_state.sync_token = ""
+if "last_sync_summary" not in st.session_state:
+    st.session_state.last_sync_summary = None
 
 
 def go_home():
@@ -100,6 +111,32 @@ def open_tool(tool_id, step_idx=0):
     st.session_state.view = "tool"
     st.session_state.current_tool = tool_id
     st.session_state.step_idx = step_idx
+
+
+def refresh_from_sharepoint(force: bool = True):
+    summary = sharepoint_sync.auto_sync_if_needed(force=force)
+    st.session_state.last_sync_summary = summary
+    st.session_state.sync_token = sharepoint_sync.load_manifest().get("last_auto_sync", "")
+    load_tools.clear()
+
+
+def run_startup_sharepoint_sync():
+    if not sharepoint_sync.sharepoint_enabled():
+        return
+    try:
+        summary = sharepoint_sync.auto_sync_if_needed(force=False)
+        if summary:
+            st.session_state.last_sync_summary = summary
+            st.session_state.sync_token = sharepoint_sync.load_manifest().get("last_auto_sync", "")
+            load_tools.clear()
+    except Exception as exc:
+        st.session_state.last_sync_summary = {
+            "enabled": True,
+            "results": [{"tool_id": "all", "status": "error", "error": str(exc)}],
+        }
+
+
+run_startup_sharepoint_sync()
 
 
 # --------------------------------------------------------------------------
@@ -171,6 +208,55 @@ st.markdown(
 
 
 # --------------------------------------------------------------------------
+# SharePoint sync UI
+# --------------------------------------------------------------------------
+
+def render_sharepoint_panel():
+    status = sharepoint_sync.get_sync_status()
+    with st.expander("SharePoint sync", expanded=not status["enabled"]):
+        if status["enabled"]:
+            auth_mode = status.get("auth_mode", "link")
+            if auth_mode == "link":
+                st.caption(
+                    "Link mode: paste SharePoint sharing links — no Azure setup required. "
+                    "Each link must allow 'Anyone with the link can view'."
+                )
+            else:
+                st.caption(
+                    "Azure mode: using Microsoft Graph with your app credentials for "
+                    "organization-only SharePoint links."
+                )
+            st.caption(
+                f"The dashboard checks for updates every "
+                f"{os.getenv('SHAREPOINT_SYNC_INTERVAL_MINUTES', '60')} minutes."
+            )
+            if status.get("last_auto_sync"):
+                st.caption(f"Last checked: {status['last_auto_sync']}")
+            if st.button("Refresh from SharePoint now", use_container_width=True):
+                with st.spinner("Syncing tutorials from SharePoint..."):
+                    refresh_from_sharepoint(force=True)
+                st.rerun()
+        else:
+            st.info(
+                "SharePoint sync is not configured yet. Copy "
+                "`sharepoint_tools.example.json` to `sharepoint_tools.json`, paste your "
+                "SharePoint sharing links for each tool, then restart the app."
+            )
+
+        summary = st.session_state.last_sync_summary
+        if summary and summary.get("results"):
+            for result in summary["results"]:
+                tool_id = result.get("tool_id", "unknown")
+                state = result.get("status")
+                if state == "updated":
+                    st.success(f"{tool_id}: updated from SharePoint")
+                elif state == "skipped":
+                    st.caption(f"{tool_id}: already up to date")
+                elif state == "error":
+                    st.error(f"{tool_id}: {result.get('error', 'sync failed')}")
+
+
+# --------------------------------------------------------------------------
 # Home view
 # --------------------------------------------------------------------------
 
@@ -180,6 +266,8 @@ def render_home(tools):
         "Step-by-step guides for the tools used across calibration, drivability, "
         "and benchmarking work \u2014 sourced from the team's training decks."
     )
+
+    render_sharepoint_panel()
 
     query = st.text_input(
         "Search tutorials",
@@ -205,6 +293,12 @@ def render_home(tools):
         with cols[i % 3]:
             n_steps = len(tool.get("_flat_steps", []))
             icon = tool.get("icon") or "\U0001F6E0\uFE0F"
+            sharepoint_link = tool.get("sharepoint_url", "")
+            sharepoint_meta = ""
+            if sharepoint_link:
+                modified = tool.get("sharepoint_last_modified", "")
+                updated_suffix = f" · updated {modified[:10]}" if modified else ""
+                sharepoint_meta = f'<div class="tt-meta">Linked to SharePoint{updated_suffix}</div>'
             st.markdown(
                 f"""
                 <div class="tt-card">
@@ -213,6 +307,7 @@ def render_home(tools):
                     <div class="tt-card-subtitle">{tool.get('subtitle', '')}</div>
                     <div class="tt-card-desc">{tool.get('description', '')}</div>
                     <div class="tt-meta">{n_steps} steps &middot; {len(tool.get('sections', []))} sections</div>
+                    {sharepoint_meta}
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -320,6 +415,9 @@ def render_tool(tools, tool_id):
     st.markdown(f'<div class="tt-progress">Step {idx + 1} of {n}</div>', unsafe_allow_html=True)
     st.progress((idx + 1) / n)
 
+    if tool.get("sharepoint_url"):
+        st.link_button("Open source on SharePoint", tool["sharepoint_url"])
+
     img = image_path(tool_id, step.get("image"))
     if img:
         st.image(str(img), use_container_width=True)
@@ -354,7 +452,7 @@ def _section_contains(section, current_idx, section_start_idx):
 # --------------------------------------------------------------------------
 
 def main():
-    tools = load_tools()
+    tools = load_tools(st.session_state.sync_token)
 
     if st.session_state.view == "tool" and st.session_state.current_tool:
         render_tool(tools, st.session_state.current_tool)
